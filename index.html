@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C++ Sound-to-Frequency Live Engine</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .container { width: 100%; max-width: 780px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: #1f2937; color: #7ee787; }
+    button {
+      padding: 10px 20px; font-size: 0.95rem; font-weight: 600; border: none;
+      border-radius: 8px; cursor: pointer; background: #238636; color: #fff;
+    }
+    button.stop { background: #da3633; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    .card {
+      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 18px;
+    }
+    .label { font-size: 0.8rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
+    .value { font-size: 2rem; font-weight: 700; margin: 8px 0; font-variant-numeric: tabular-nums; }
+    .bar-bg { height: 6px; background: #21262d; border-radius: 4px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: #58a6ff; transition: width 0.04s linear; }
+    canvas {
+      width: 100%; height: 220px; background: #161b22; border: 1px solid #30363d;
+      border-radius: 12px; display: block; margin-bottom: 18px;
+    }
+    .controls {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
+      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 16px;
+    }
+    .ctrl-item { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: #8b949e; }
+    .meta { margin-top: 12px; font-size: 0.82rem; color: #8b949e; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>C++ Sound-to-Frequency Engine (WASM)</h1>
+        <span class="badge" id="status">Loading Wasm...</span>
+      </div>
+      <button id="toggleBtn" disabled>Start Live Mic</button>
+    </header>
+
+    <div class="cards">
+      <div class="card">
+        <div class="label">Frequency (Hz)</div>
+        <div class="value" id="freqVal">0.00</div>
+        <div class="label" id="noteHint">—</div>
+      </div>
+      <div class="card">
+        <div class="label">Clarity (Confidence)</div>
+        <div class="value" id="clarityVal">0.000</div>
+        <div class="bar-bg"><div class="bar-fill" id="clarityBar" style="background:#3fb950;"></div></div>
+      </div>
+      <div class="card">
+        <div class="label">RMS Loudness</div>
+        <div class="value" id="rmsVal">0.000</div>
+        <div class="bar-bg"><div class="bar-fill" id="rmsBar" style="background:#f78166;"></div></div>
+      </div>
+    </div>
+
+    <canvas id="pitchCanvas" width="780" height="220"></canvas>
+
+    <div class="controls">
+      <label class="ctrl-item">
+        <span>Frame Size: <strong id="frameLbl">2048</strong> samples</span>
+        <select id="frameSel">
+          <option value="1024">1024 (~23 ms window, >= 86 Hz)</option>
+          <option value="2048" selected>2048 (~46 ms window, >= 43 Hz)</option>
+        </select>
+      </label>
+      <label class="ctrl-item">
+        <span>Hop Size (Output Rate): <strong id="hopLbl">512</strong> samples</span>
+        <select id="hopSel">
+          <option value="256">256 (~5.8 ms ultra-low latency)</option>
+          <option value="512" selected>512 (~11.6 ms balanced)</option>
+        </select>
+      </label>
+      <label class="ctrl-item">
+        <span>Smoothing Window: <strong id="smoothLbl">3</strong> hops</span>
+        <input type="range" id="smoothRange" min="1" max="15" value="3" />
+      </label>
+      <label class="ctrl-item">
+        <span>YIN First-Dip Threshold: <strong id="threshLbl">0.15</strong></span>
+        <input type="range" id="threshRange" min="0.05" max="0.35" step="0.01" value="0.15" />
+      </label>
+    </div>
+
+    <div class="meta">
+      <span id="latencyInfo">C++ Chunk Compute: 0 µs | Hop #0</span>
+      <span id="srInfo">Sample Rate: — Hz</span>
+    </div>
+  </div>
+
+  <script src="sfe_wasm.js"></script>
+  <script>
+    let wasmReady = false;
+    let isRunning = false;
+    let audioCtx = null;
+    let mediaStream = null;
+    let wasmBufPtr = 0;
+    let lastHop = 0;
+    const history = new Array(220).fill(0);
+
+    const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    function hzToNoteLabel(hz) {
+      if (hz < 30 || hz > 4000) return '—';
+      const midi = Math.round(69 + 12 * Math.log2(hz / 440));
+      const name = NOTES[((midi % 12) + 12) % 12];
+      const octave = Math.floor(midi / 12) - 1;
+      return `Nearest: ${name}${octave}`;
+    }
+
+    Module.onRuntimeInitialized = () => {
+      wasmReady = true;
+      wasmBufPtr = Module._malloc(4096 * 4); // Pre-allocated zero-churn Wasm buffer
+      document.getElementById('status').textContent = 'Wasm Ready';
+      document.getElementById('toggleBtn').disabled = false;
+    };
+
+    function applyConfig() {
+      if (!wasmReady) return;
+      const sr = audioCtx ? audioCtx.sampleRate : 44100;
+      const frameSize = parseInt(document.getElementById('frameSel').value, 10);
+      const hopSize = parseInt(document.getElementById('hopSel').value, 10);
+      const smoothing = parseInt(document.getElementById('smoothRange').value, 10);
+      const thresh = parseFloat(document.getElementById('threshRange').value);
+
+      document.getElementById('frameLbl').textContent = frameSize;
+      document.getElementById('hopLbl').textContent = hopSize;
+      document.getElementById('smoothLbl').textContent = smoothing;
+      document.getElementById('threshLbl').textContent = thresh.toFixed(2);
+
+      Module._wasm_init(sr, frameSize, hopSize, 50.0, 4000.0, thresh, smoothing);
+    }
+
+    ['frameSel', 'hopSel', 'smoothRange', 'threshRange'].forEach(id => {
+      document.getElementById(id).addEventListener('input', applyConfig);
+    });
+
+    // Inline AudioWorklet processor (captures raw 128-sample mic frames with minimal delay)
+    const workletCode = `
+      class MicWorklet extends AudioWorkletProcessor {
+        process(inputs) {
+          const ch = inputs[0]?.[0];
+          if (ch) this.port.postMessage(new Float32Array(ch));
+          return true;
+        }
+      }
+      registerProcessor('mic-worklet', MicWorklet);
+    `;
+
+    async function startMic() {
+      audioCtx = new AudioContext();
+      document.getElementById('srInfo').textContent = `Sample Rate: ${audioCtx.sampleRate} Hz`;
+      applyConfig();
+
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      });
+
+      const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+      await audioCtx.audioWorklet.addModule(blobUrl);
+
+      const source = audioCtx.createMediaStreamSource(mediaStream);
+      const workletNode = new AudioWorkletNode(audioCtx, 'mic-worklet');
+
+      workletNode.port.onmessage = (e) => {
+        if (!isRunning) return;
+        const samples = e.data;
+        Module.HEAPF32.set(samples, wasmBufPtr >> 2);
+        Module._wasm_push_audio(wasmBufPtr, samples.length);
+      };
+
+      source.connect(workletNode);
+      isRunning = true;
+      const btn = document.getElementById('toggleBtn');
+      btn.textContent = 'Stop Mic';
+      btn.classList.add('stop');
+      document.getElementById('status').textContent = 'Live Streaming';
+      requestAnimationFrame(renderLoop);
+    }
+
+    function stopMic() {
+      isRunning = false;
+      if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+      if (audioCtx) audioCtx.close();
+      const btn = document.getElementById('toggleBtn');
+      btn.textContent = 'Start Live Mic';
+      btn.classList.remove('stop');
+      document.getElementById('status').textContent = 'Stopped';
+    }
+
+    document.getElementById('toggleBtn').addEventListener('click', () => {
+      isRunning ? stopMic() : startMic();
+    });
+
+    const canvas = document.getElementById('pitchCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function renderLoop() {
+      if (!isRunning) return;
+
+      const hop = Module._wasm_get_frame_index();
+      const freq = Module._wasm_get_freq();
+      const clarity = Module._wasm_get_clarity();
+      const rms = Module._wasm_get_rms();
+      const computeUs = Module._wasm_get_compute_us();
+
+      document.getElementById('freqVal').textContent = freq.toFixed(2);
+      document.getElementById('noteHint').textContent = clarity > 0.75 ? hzToNoteLabel(freq) : 'Low clarity / noise';
+      document.getElementById('clarityVal').textContent = clarity.toFixed(3);
+      document.getElementById('clarityBar').style.width = `${Math.min(100, clarity * 100)}%`;
+      document.getElementById('rmsVal').textContent = rms.toFixed(3);
+      document.getElementById('rmsBar').style.width = `${Math.min(100, rms * 400)}%`;
+
+      if (hop !== lastHop) {
+        lastHop = hop;
+        document.getElementById('latencyInfo').textContent =
+          `C++ Chunk Compute: ${computeUs.toFixed(1)} µs | Hop #${hop}`;
+        history.push(clarity > 0.70 && rms > 0.005 ? freq : 0);
+        history.shift();
+      }
+
+      // Draw scrolling pitch curve (50 Hz to 1000 Hz log scale)
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#58a6ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      let penDown = false;
+      for (let i = 0; i < history.length; i++) {
+        const f = history[i];
+        const x = (i / (history.length - 1)) * canvas.width;
+        if (f >= 50 && f <= 1200) {
+          const norm = (Math.log2(f) - Math.log2(50)) / (Math.log2(1200) - Math.log2(50));
+          const y = canvas.height - norm * (canvas.height - 20) - 10;
+          if (!penDown) { ctx.moveTo(x, y); penDown = true; }
+          else { ctx.lineTo(x, y); }
+        } else {
+          penDown = false;
+        }
+      }
+      ctx.stroke();
+
+      requestAnimationFrame(renderLoop);
+    }
+  </script>
+</body>
+</html>
