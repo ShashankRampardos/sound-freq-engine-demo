@@ -2,43 +2,54 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>C++ Sound-to-Frequency Live Engine</title>
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0; padding: 24px; background: #0d1117; color: #e6edf3;
+      margin: 0; padding: 16px; background: #0d1117; color: #e6edf3;
       display: flex; flex-direction: column; align-items: center;
     }
     .container { width: 100%; max-width: 780px; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-    h1 { font-size: 1.25rem; margin: 0 0 6px 0; }
-    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: #1f2937; color: #7ee787; }
-    button {
-      padding: 10px 20px; font-size: 0.95rem; font-weight: 600; border: none;
-      border-radius: 8px; cursor: pointer; background: #238636; color: #fff;
+
+    /* Header */
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 14px; flex-wrap: wrap;
     }
+    .title-wrap { display: flex; flex-direction: column; gap: 6px; }
+    h1 { font-size: clamp(1.05rem, 4vw, 1.3rem); margin: 0; line-height: 1.25; }
+    .badge {
+      align-self: flex-start; font-size: 0.78rem; padding: 4px 10px;
+      border-radius: 99px; background: #1f2937; color: #7ee787; font-weight: 600;
+    }
+    button {
+      padding: 11px 20px; font-size: 0.95rem; font-weight: 600; border: none;
+      border-radius: 10px; cursor: pointer; background: #238636; color: #fff;
+      touch-action: manipulation;
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.stop { background: #da3633; }
 
     /* Mode Tabs */
     .mode-bar {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
       background: #161b22; border: 1px solid #30363d; border-radius: 10px;
-      padding: 6px; margin-bottom: 16px;
+      padding: 5px; margin-bottom: 14px;
     }
     .mode-btn {
-      background: transparent; color: #8b949e; padding: 8px 12px;
-      border-radius: 7px; font-size: 0.9rem; font-weight: 600;
+      background: transparent; color: #8b949e; padding: 10px 8px;
+      border-radius: 7px; font-size: 0.86rem; font-weight: 600;
     }
     .mode-btn.active { background: #21262d; color: #e6edf3; border: 1px solid #388bfd; }
 
-    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
-    @media (max-width: 640px) { .cards, .controls { grid-template-columns: 1fr !important; } }
+    /* Metric Cards */
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
     .card {
-      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 18px;
+      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 16px;
     }
-    .label { font-size: 0.78rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
-    .value { font-size: 2rem; font-weight: 700; margin: 8px 0; font-variant-numeric: tabular-nums; }
+    .label { font-size: 0.72rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
+    .value { font-size: clamp(1.45rem, 4.5vw, 2rem); font-weight: 700; margin: 6px 0; font-variant-numeric: tabular-nums; }
     .sub-value { font-size: 0.85rem; color: #c9d1d9; font-weight: 600; }
     .bar-bg { height: 6px; background: #21262d; border-radius: 4px; overflow: hidden; margin-top: 8px; }
     .bar-fill { height: 100%; width: 0%; background: #58a6ff; transition: width 0.04s linear; }
@@ -46,18 +57,21 @@
     /* Cents Range Tuner Strip */
     .tuner-box {
       background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-      padding: 14px 18px; margin-bottom: 18px;
+      padding: 14px 16px; margin-bottom: 14px;
     }
     .tuner-header {
       display: flex; justify-content: space-between; align-items: center;
-      margin-bottom: 10px; font-size: 0.85rem;
+      gap: 8px; margin-bottom: 10px; font-size: 0.82rem; flex-wrap: wrap;
     }
-    .tuner-status { font-weight: 700; padding: 3px 10px; border-radius: 6px; background: #21262d; color: #8b949e; }
+    .tuner-status {
+      font-weight: 700; padding: 3px 10px; border-radius: 6px;
+      background: #21262d; color: #8b949e; font-size: 0.78rem;
+    }
     .tuner-status.in-tune { background: rgba(63, 185, 80, 0.15); color: #3fb950; }
     .tuner-status.off-tune { background: rgba(210, 153, 34, 0.15); color: #d29922; }
     .tuner-status.snore-alert { background: rgba(248, 81, 73, 0.2); color: #ff7b72; }
     .cents-track {
-      position: relative; height: 12px; background: #21262d; border-radius: 6px; overflow: hidden;
+      position: relative; height: 14px; background: #21262d; border-radius: 7px; overflow: hidden;
     }
     .cents-green-zone {
       position: absolute; left: 35%; width: 30%; height: 100%;
@@ -74,37 +88,59 @@
     /* Snore Monitor Box */
     .snore-box {
       display: none; background: #161b22; border: 1px solid #30363d; border-radius: 12px;
-      padding: 14px 18px; margin-bottom: 18px;
+      padding: 14px 16px; margin-bottom: 14px;
     }
     .snore-row {
       display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
     }
-    .snore-stats { display: flex; gap: 18px; font-size: 0.9rem; color: #c9d1d9; }
+    .snore-stats { display: flex; gap: 16px; font-size: 0.86rem; color: #c9d1d9; flex-wrap: wrap; }
     .reset-snore-btn {
-      padding: 5px 12px; font-size: 0.8rem; background: #21262d; color: #c9d1d9; border: 1px solid #30363d;
+      padding: 7px 12px; font-size: 0.8rem; background: #21262d; color: #c9d1d9; border: 1px solid #30363d;
     }
 
+    /* Responsive Canvas */
     canvas {
-      width: 100%; height: 210px; background: #161b22; border: 1px solid #30363d;
-      border-radius: 12px; display: block; margin-bottom: 18px;
+      width: 100%; height: 190px; background: #161b22; border: 1px solid #30363d;
+      border-radius: 12px; display: block; margin-bottom: 14px;
     }
+
+    /* Controls */
     .controls {
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
-      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 16px;
+      background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px;
     }
-    .ctrl-item { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; color: #8b949e; }
+    .ctrl-item { display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; color: #8b949e; }
     .ctrl-full { grid-column: 1 / -1; }
     select {
       background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
-      border-radius: 6px; padding: 6px 8px; font-size: 0.85rem;
+      border-radius: 8px; padding: 10px; font-size: 16px; width: 100%;
     }
-    .meta { margin-top: 12px; font-size: 0.82rem; color: #8b949e; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    input[type="range"] {
+      width: 100%; height: 28px; accent-color: #58a6ff; cursor: pointer;
+    }
+    .meta {
+      margin-top: 12px; font-size: 0.78rem; color: #8b949e;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    }
+
+    /* Mobile Breakpoint */
+    @media (max-width: 600px) {
+      body { padding: 12px; }
+      header { flex-direction: column; align-items: stretch; }
+      #toggleBtn { width: 100%; padding: 13px; font-size: 1rem; }
+      .cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .card.freq-card { grid-column: 1 / -1; padding: 14px 16px; }
+      .card.freq-card .value { font-size: 2.2rem; }
+      .card { padding: 12px; }
+      canvas { height: 155px; }
+      .controls { grid-template-columns: 1fr; gap: 12px; }
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <div>
+      <div class="title-wrap">
         <h1>C++ Sound-to-Frequency Engine (WASM)</h1>
         <span class="badge" id="status">Loading Wasm...</span>
       </div>
@@ -117,7 +153,7 @@
     </div>
 
     <div class="cards">
-      <div class="card">
+      <div class="card freq-card">
         <div class="label">Frequency (Hz)</div>
         <div class="value" id="freqVal">—</div>
         <div class="sub-value" id="noteHint">Silence / Waiting</div>
@@ -162,7 +198,7 @@
       </div>
     </div>
 
-    <canvas id="pitchCanvas" width="780" height="210"></canvas>
+    <canvas id="pitchCanvas"></canvas>
 
     <div class="controls">
       <label class="ctrl-item ctrl-full" id="saControlRow">
@@ -234,6 +270,23 @@
     const SARGAM_NOTES  = ['Sa', 're', 'Re', 'ga', 'Ga', 'ma', 'Ma', 'Pa', 'dha', 'Dha', 'ni', 'Ni'];
     const TOLERANCE_CENTS = 15;
 
+    const canvas = document.getElementById('pitchCanvas');
+    const ctx = canvas.getContext('2d');
+    let canvasCssWidth = 780;
+    let canvasCssHeight = 190;
+
+    function resizeCanvas() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvasCssWidth = rect.width;
+      canvasCssHeight = rect.height;
+      canvas.width = Math.round(rect.width * dpr);
+      canvas.height = Math.round(rect.height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
     function getNoteInfo(hz) {
       if (hz < 30 || hz > 20000) return null;
       const saRootIndex = parseInt(document.getElementById('saSel').value, 10);
@@ -303,6 +356,7 @@
       document.getElementById('threshRange').value = isSnore ? '0.30' : '0.15';
       history.fill(0);
       applyConfig();
+      resizeCanvas();
     }
 
     document.getElementById('modeTunerBtn').addEventListener('click', () => setMode('tuner'));
@@ -381,9 +435,6 @@
     document.getElementById('toggleBtn').addEventListener('click', () => {
       isRunning ? stopMic() : startMic();
     });
-
-    const canvas = document.getElementById('pitchCanvas');
-    const ctx = canvas.getContext('2d');
 
     function renderLoop() {
       if (!isRunning) return;
@@ -476,17 +527,17 @@
       const minPlotHz = currentMode === 'snore' ? 25 : 50;
       const maxPlotHz = currentMode === 'snore' ? 400 : 20000;
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, canvasCssWidth, canvasCssHeight);
       ctx.strokeStyle = currentMode === 'snore' ? '#f78166' : '#58a6ff';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       let penDown = false;
       for (let i = 0; i < history.length; i++) {
         const f = history[i];
-        const x = (i / (history.length - 1)) * canvas.width;
+        const x = (i / (history.length - 1)) * canvasCssWidth;
         if (f >= minPlotHz && f <= maxPlotHz) {
           const norm = (Math.log2(f) - Math.log2(minPlotHz)) / (Math.log2(maxPlotHz) - Math.log2(minPlotHz));
-          const y = canvas.height - norm * (canvas.height - 20) - 10;
+          const y = canvasCssHeight - norm * (canvasCssHeight - 20) - 10;
           if (!penDown) { ctx.moveTo(x, y); penDown = true; }
           else { ctx.lineTo(x, y); }
         } else {
