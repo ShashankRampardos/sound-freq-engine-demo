@@ -11,32 +11,67 @@
       display: flex; flex-direction: column; align-items: center;
     }
     .container { width: 100%; max-width: 780px; }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-    h1 { font-size: 1.25rem; margin: 0; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+    h1 { font-size: 1.25rem; margin: 0 0 6px 0; }
     .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: #1f2937; color: #7ee787; }
     button {
       padding: 10px 20px; font-size: 0.95rem; font-weight: 600; border: none;
       border-radius: 8px; cursor: pointer; background: #238636; color: #fff;
     }
     button.stop { background: #da3633; }
-    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 640px) { .cards, .controls { grid-template-columns: 1fr !important; } }
     .card {
       background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 18px;
     }
-    .label { font-size: 0.8rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
+    .label { font-size: 0.78rem; color: #8b949e; text-transform: uppercase; letter-spacing: 0.05em; }
     .value { font-size: 2rem; font-weight: 700; margin: 8px 0; font-variant-numeric: tabular-nums; }
-    .bar-bg { height: 6px; background: #21262d; border-radius: 4px; overflow: hidden; }
+    .sub-value { font-size: 0.85rem; color: #c9d1d9; font-weight: 600; }
+    .bar-bg { height: 6px; background: #21262d; border-radius: 4px; overflow: hidden; margin-top: 8px; }
     .bar-fill { height: 100%; width: 0%; background: #58a6ff; transition: width 0.04s linear; }
+
+    /* Cents Range Tuner Strip */
+    .tuner-box {
+      background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+      padding: 14px 18px; margin-bottom: 18px;
+    }
+    .tuner-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px; font-size: 0.85rem;
+    }
+    .tuner-status { font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #21262d; color: #8b949e; }
+    .tuner-status.in-tune { background: rgba(63, 185, 80, 0.15); color: #3fb950; }
+    .tuner-status.off-tune { background: rgba(210, 153, 34, 0.15); color: #d29922; }
+    .cents-track {
+      position: relative; height: 12px; background: #21262d; border-radius: 6px; overflow: hidden;
+    }
+    .cents-green-zone {
+      position: absolute; left: 35%; width: 30%; height: 100%;
+      background: rgba(63, 185, 80, 0.25); border-left: 1px solid #3fb950; border-right: 1px solid #3fb950;
+    }
+    .cents-center-line {
+      position: absolute; left: 50%; width: 2px; height: 100%; background: #8b949e; transform: translateX(-50%);
+    }
+    .cents-needle {
+      position: absolute; top: 0; left: 50%; width: 6px; height: 100%;
+      background: #58a6ff; border-radius: 3px; transform: translateX(-50%); transition: left 0.05s linear;
+    }
+
     canvas {
-      width: 100%; height: 220px; background: #161b22; border: 1px solid #30363d;
+      width: 100%; height: 210px; background: #161b22; border: 1px solid #30363d;
       border-radius: 12px; display: block; margin-bottom: 18px;
     }
     .controls {
       display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
       background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 16px;
     }
-    .ctrl-item { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: #8b949e; }
-    .meta { margin-top: 12px; font-size: 0.82rem; color: #8b949e; display: flex; justify-content: space-between; }
+    .ctrl-item { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; color: #8b949e; }
+    .ctrl-full { grid-column: 1 / -1; }
+    select {
+      background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
+      border-radius: 6px; padding: 6px 8px; font-size: 0.85rem;
+    }
+    .meta { margin-top: 12px; font-size: 0.82rem; color: #8b949e; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
 </head>
 <body>
@@ -52,8 +87,8 @@
     <div class="cards">
       <div class="card">
         <div class="label">Frequency (Hz)</div>
-        <div class="value" id="freqVal">0.00</div>
-        <div class="label" id="noteHint">—</div>
+        <div class="value" id="freqVal">—</div>
+        <div class="sub-value" id="noteHint">Silence / Waiting</div>
       </div>
       <div class="card">
         <div class="label">Clarity (Confidence)</div>
@@ -63,13 +98,43 @@
       <div class="card">
         <div class="label">RMS Loudness</div>
         <div class="value" id="rmsVal">0.000</div>
+        <div class="sub-value" id="dbVal">-∞ dBFS</div>
         <div class="bar-bg"><div class="bar-fill" id="rmsBar" style="background:#f78166;"></div></div>
       </div>
     </div>
 
-    <canvas id="pitchCanvas" width="780" height="220"></canvas>
+    <div class="tuner-box">
+      <div class="tuner-header">
+        <span>Tuning Range (±15 Cents Green Zone): <strong id="centsVal">0 cents</strong></span>
+        <span class="tuner-status" id="tuneStatus">—</span>
+      </div>
+      <div class="cents-track">
+        <div class="cents-green-zone"></div>
+        <div class="cents-center-line"></div>
+        <div class="cents-needle" id="centsNeedle"></div>
+      </div>
+    </div>
+
+    <canvas id="pitchCanvas" width="780" height="210"></canvas>
 
     <div class="controls">
+      <label class="ctrl-item ctrl-full">
+        <span>Flute / Vocal Root "Sa" Scale: <strong id="saLbl">G (G Base Flute)</strong></span>
+        <select id="saSel">
+          <option value="0">C — C Natural Flute (Sa = C)</option>
+          <option value="1">C# — Safed 1 / Kali 1 (Sa = C#)</option>
+          <option value="2">D — D Natural Flute (Sa = D)</option>
+          <option value="3">D# — Kali 2 (Sa = D#)</option>
+          <option value="4">E — E Base / Natural (Sa = E)</option>
+          <option value="5">F — F Natural Flute (Sa = F)</option>
+          <option value="6">F# — Kali 3 (Sa = F#)</option>
+          <option value="7" selected>G — G Base Flute (Sa = G)</option>
+          <option value="8">G# — Kali 4 (Sa = G#)</option>
+          <option value="9">A — A Natural Flute (Sa = A)</option>
+          <option value="10">A# — Kali 5 (Sa = A#)</option>
+          <option value="11">B — B Natural Flute (Sa = B)</option>
+        </select>
+      </label>
       <label class="ctrl-item">
         <span>Frame Size: <strong id="frameLbl">2048</strong> samples</span>
         <select id="frameSel">
@@ -110,18 +175,42 @@
     let lastHop = 0;
     const history = new Array(220).fill(0);
 
-    const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-    function hzToNoteLabel(hz) {
-      if (hz < 30 || hz > 4000) return '—';
-      const midi = Math.round(69 + 12 * Math.log2(hz / 440));
-      const name = NOTES[((midi % 12) + 12) % 12];
-      const octave = Math.floor(midi / 12) - 1;
-      return `Nearest: ${name}${octave}`;
+    const WESTERN_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const SARGAM_NOTES  = ['Sa', 're', 'Re', 'ga', 'Ga', 'ma', 'Ma', 'Pa', 'dha', 'Dha', 'ni', 'Ni'];
+    const TOLERANCE_CENTS = 15;
+
+    function getNoteInfo(hz) {
+      if (hz < 30 || hz > 4000) return null;
+      const saRootIndex = parseInt(document.getElementById('saSel').value, 10);
+      const exactMidi = 69 + 12 * Math.log2(hz / 440.0);
+      const nearestMidi = Math.round(exactMidi);
+      const cents = Math.round((exactMidi - nearestMidi) * 100);
+
+      const westernIndex = ((nearestMidi % 12) + 12) % 12;
+      const octave = Math.floor(nearestMidi / 12) - 1;
+      const sargamIndex = (westernIndex - saRootIndex + 12) % 12;
+
+      let status = 'IN TUNE';
+      let statusClass = 'in-tune';
+      if (cents < -TOLERANCE_CENTS) {
+        status = 'FLAT (LOW)';
+        statusClass = 'off-tune';
+      } else if (cents > TOLERANCE_CENTS) {
+        status = 'SHARP (HIGH)';
+        statusClass = 'off-tune';
+      }
+
+      return {
+        label: `${WESTERN_NOTES[westernIndex]}${octave}  |  ${SARGAM_NOTES[sargamIndex]}`,
+        cents,
+        status,
+        statusClass
+      };
     }
 
     Module.onRuntimeInitialized = () => {
       wasmReady = true;
-      wasmBufPtr = Module._malloc(4096 * 4); // Pre-allocated zero-churn Wasm buffer
+      wasmBufPtr = Module._malloc(4096 * 4);
       document.getElementById('status').textContent = 'Wasm Ready';
       document.getElementById('toggleBtn').disabled = false;
     };
@@ -142,11 +231,15 @@
       Module._wasm_init(sr, frameSize, hopSize, 50.0, 4000.0, thresh, smoothing);
     }
 
+    document.getElementById('saSel').addEventListener('change', (e) => {
+      const selectedText = e.target.options[e.target.selectedIndex].text.split('—')[1].trim();
+      document.getElementById('saLbl').textContent = selectedText;
+    });
+
     ['frameSel', 'hopSel', 'smoothRange', 'threshRange'].forEach(id => {
       document.getElementById(id).addEventListener('input', applyConfig);
     });
 
-    // Inline AudioWorklet processor (captures raw 128-sample mic frames with minimal delay)
     const workletCode = `
       class MicWorklet extends AudioWorkletProcessor {
         process(inputs) {
@@ -219,22 +312,47 @@
       const rms = Module._wasm_get_rms();
       const computeUs = Module._wasm_get_compute_us();
 
-      document.getElementById('freqVal').textContent = freq.toFixed(2);
-      document.getElementById('noteHint').textContent = clarity > 0.75 ? hzToNoteLabel(freq) : 'Low clarity / noise';
+      const isValidPitch = clarity > 0.70 && rms > 0.005;
+      const noteInfo = isValidPitch ? getNoteInfo(freq) : null;
+
+      document.getElementById('freqVal').textContent = isValidPitch ? freq.toFixed(2) : '—';
+      document.getElementById('noteHint').textContent = noteInfo ? noteInfo.label : 'Silence / Low clarity';
+
       document.getElementById('clarityVal').textContent = clarity.toFixed(3);
       document.getElementById('clarityBar').style.width = `${Math.min(100, clarity * 100)}%`;
+
       document.getElementById('rmsVal').textContent = rms.toFixed(3);
+      const dbfs = rms > 0.00001 ? (20 * Math.log10(rms)).toFixed(1) : '-∞';
+      document.getElementById('dbVal').textContent = `${dbfs} dBFS`;
       document.getElementById('rmsBar').style.width = `${Math.min(100, rms * 400)}%`;
+
+      // Update Cents Range Meter
+      const tuneStatusEl = document.getElementById('tuneStatus');
+      const needleEl = document.getElementById('centsNeedle');
+      if (noteInfo) {
+        const sign = noteInfo.cents > 0 ? '+' : '';
+        document.getElementById('centsVal').textContent = `${sign}${noteInfo.cents} cents`;
+        tuneStatusEl.textContent = noteInfo.status;
+        tuneStatusEl.className = `tuner-status ${noteInfo.statusClass}`;
+        const pct = Math.max(2, Math.min(98, 50 + noteInfo.cents));
+        needleEl.style.left = `${pct}%`;
+        needleEl.style.background = noteInfo.statusClass === 'in-tune' ? '#3fb950' : '#d29922';
+      } else {
+        document.getElementById('centsVal').textContent = '0 cents';
+        tuneStatusEl.textContent = '—';
+        tuneStatusEl.className = 'tuner-status';
+        needleEl.style.left = '50%';
+        needleEl.style.background = '#58a6ff';
+      }
 
       if (hop !== lastHop) {
         lastHop = hop;
         document.getElementById('latencyInfo').textContent =
           `C++ Chunk Compute: ${computeUs.toFixed(1)} µs | Hop #${hop}`;
-        history.push(clarity > 0.70 && rms > 0.005 ? freq : 0);
+        history.push(isValidPitch ? freq : 0);
         history.shift();
       }
 
-      // Draw scrolling pitch curve (50 Hz to 1000 Hz log scale)
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.strokeStyle = '#58a6ff';
       ctx.lineWidth = 2.5;
