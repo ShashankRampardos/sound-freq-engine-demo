@@ -235,7 +235,7 @@
     const TOLERANCE_CENTS = 15;
 
     function getNoteInfo(hz) {
-      if (hz < 30 || hz > 4000) return null;
+      if (hz < 30 || hz > 20000) return null;
       const saRootIndex = parseInt(document.getElementById('saSel').value, 10);
       const exactMidi = 69 + 12 * Math.log2(hz / 440.0);
       const nearestMidi = Math.round(exactMidi);
