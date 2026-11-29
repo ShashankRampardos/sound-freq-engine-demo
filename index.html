@@ -189,8 +189,7 @@
       <div class="snore-row">
         <div class="snore-stats">
           <span>Snores Detected: <strong id="snoreCountVal">0</strong></span>
-          <span>Noise Floor: <strong id="noiseFloorVal">0.0060</strong></span>
-          <span>Mic Pre-Amp: <strong id="gainVal">3.5x</strong></span>
+          <span>Noise Floor: <strong id="noiseFloorVal">0.005</strong></span>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
           <span class="tuner-status" id="snoreStatus">LISTENING...</span>
@@ -257,12 +256,11 @@
     let currentMode = 'tuner'; // 'tuner' | 'snore'
     let audioCtx = null;
     let mediaStream = null;
-    let gainNode = null;
     let wasmBufPtr = 0;
     let lastHop = 0;
     const history = new Array(220).fill(0);
 
-    // Desk-distance Snore detection state
+    // Snore detection state
     let baselineRms = 0.006;
     let snoreCount = 0;
     let snoreActiveStart = 0;
@@ -338,11 +336,6 @@
       document.getElementById('smoothLbl').textContent = smoothing;
       document.getElementById('threshLbl').textContent = thresh.toFixed(2);
 
-      // Apply 3.5x mic pre-amp boost in Snore Mode for desk-distance sensitivity
-      if (gainNode) {
-        gainNode.gain.value = currentMode === 'snore' ? 3.5 : 1.0;
-      }
-
       const minFreq = currentMode === 'snore' ? 25.0 : 50.0;
       const maxFreq = currentMode === 'snore' ? 600.0 : 20000.0;
       Module._wasm_init(sr, frameSize, hopSize, minFreq, maxFreq, thresh, smoothing);
@@ -360,8 +353,7 @@
 
       // Auto-adjust optimal DSP sliders for the selected mode
       document.getElementById('frameSel').value = isSnore ? '4096' : '2048';
-      document.getElementById('threshRange').value = isSnore ? '0.35' : '0.15';
-      baselineRms = 0.006;
+      document.getElementById('threshRange').value = isSnore ? '0.30' : '0.15';
       history.fill(0);
       applyConfig();
       resizeCanvas();
@@ -398,6 +390,7 @@
     async function startMic() {
       audioCtx = new AudioContext();
       document.getElementById('srInfo').textContent = `Sample Rate: ${audioCtx.sampleRate} Hz`;
+      applyConfig();
 
       mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -411,9 +404,6 @@
       await audioCtx.audioWorklet.addModule(blobUrl);
 
       const source = audioCtx.createMediaStreamSource(mediaStream);
-      gainNode = audioCtx.createGain();
-      gainNode.gain.value = currentMode === 'snore' ? 3.5 : 1.0;
-
       const workletNode = new AudioWorkletNode(audioCtx, 'mic-worklet');
 
       workletNode.port.onmessage = (e) => {
@@ -423,10 +413,7 @@
         Module._wasm_push_audio(wasmBufPtr, samples.length);
       };
 
-      source.connect(gainNode);
-      gainNode.connect(workletNode);
-
-      applyConfig();
+      source.connect(workletNode);
       isRunning = true;
       const btn = document.getElementById('toggleBtn');
       btn.textContent = 'Stop Mic';
@@ -439,7 +426,6 @@
       isRunning = false;
       if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
       if (audioCtx) audioCtx.close();
-      gainNode = null;
       const btn = document.getElementById('toggleBtn');
       btn.textContent = 'Start Live Mic';
       btn.classList.remove('stop');
@@ -495,25 +481,16 @@
           needleEl.style.background = '#58a6ff';
         }
       } else {
-        // Snore Detection Mode (Desk-distance boosted + asymmetric noise floor)
-        const dynamicThreshold = Math.max(0.004, baselineRms * 1.85);
-        const isSnoreSignal =
-          rms > dynamicThreshold &&
-          freq >= 30 &&
-          freq <= 450 &&
-          clarity >= 0.10;
-
+        // Snore Detection Mode (Low-frequency rumble + adaptive loudness burst)
+        const dynamicThreshold = Math.max(0.020, baselineRms * 2.8);
+        const isSnoreSignal = rms > dynamicThreshold && freq >= 25 && freq <= 300 && clarity >= 0.18;
         const snoreStatusEl = document.getElementById('snoreStatus');
         const now = performance.now();
 
         if (!isSnoreSignal) {
-          // Asymmetric adaptation prevents snore ramp-up from raising the noise floor
-          if (rms < baselineRms * 1.5) {
-            baselineRms = baselineRms * 0.98 + rms * 0.02;
-          } else {
-            baselineRms = baselineRms * 0.998 + rms * 0.002;
-          }
-          document.getElementById('noiseFloorVal').textContent = baselineRms.toFixed(4);
+          // Slowly adapt background room/fan noise floor
+          baselineRms = baselineRms * 0.96 + rms * 0.04;
+          document.getElementById('noiseFloorVal').textContent = baselineRms.toFixed(3);
           snoreActiveStart = 0;
           snoreCountedForCurrentBurst = false;
           document.getElementById('freqVal').textContent = '—';
@@ -524,8 +501,8 @@
           if (snoreActiveStart === 0) snoreActiveStart = now;
           const burstMs = now - snoreActiveStart;
 
-          // Count valid snore burst if sustained between 200ms and 3500ms
-          if (burstMs >= 200 && burstMs <= 3500 && !snoreCountedForCurrentBurst) {
+          // Count as valid snore burst if sustained between 250ms and 3000ms
+          if (burstMs >= 250 && burstMs <= 3000 && !snoreCountedForCurrentBurst) {
             snoreCount++;
             snoreCountedForCurrentBurst = true;
             document.getElementById('snoreCountVal').textContent = snoreCount;
@@ -548,7 +525,7 @@
       }
 
       const minPlotHz = currentMode === 'snore' ? 25 : 50;
-      const maxPlotHz = currentMode === 'snore' ? 450 : 20000;
+      const maxPlotHz = currentMode === 'snore' ? 400 : 20000;
 
       ctx.clearRect(0, 0, canvasCssWidth, canvasCssHeight);
       ctx.strokeStyle = currentMode === 'snore' ? '#f78166' : '#58a6ff';
