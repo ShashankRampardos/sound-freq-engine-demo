@@ -1,0 +1,29 @@
+{
+  "name": "dsp-project",
+  "version": "1.0.0",
+  "description": "A real-time, low-latency monophonic pitch and frequency detection engine written in **C++17** and compiled to **WebAssembly (WASM)** via Emscripten. Designed for zero heap allocations on the audio thread, it runs directly inside modern desktop and mobile browsers at sub-millisecond speeds ($\\approx 200\\text{--}400\\ \\mu\\text{s}$ per audio hop) with no backend server required.",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShashankRampardos/sound-freq-engine-demo.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ShashankRampardos/sound-freq-engine-demo/issues"
+  },
+  "homepage": "https://github.com/ShashankRampardos/sound-freq-engine-demo#readme",
+  "dependencies": {
+    "yin-pitch-wasm": "^1.0.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

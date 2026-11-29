@@ -245,30 +245,24 @@
 
     <div class="meta">
       <span id="latencyInfo">C++ Chunk Compute: 0 µs | Hop #0</span>
-      <span id="srInfo">Sample Rate: — Hz</span>
+      <span id="srInfo">Sample Rate: yin-pitch-wasm</span>
     </div>
   </div>
 
-  <script src="sfe_wasm.js"></script>
-  <script>
-    let wasmReady = false;
-    let isRunning = false;
+  <script type="module">
+    import { PitchEngine } from 'yin-pitch-wasm';
+
+    let engine = null;
+    let stopMicFn = null;
     let currentMode = 'tuner'; // 'tuner' | 'snore'
-    let audioCtx = null;
-    let mediaStream = null;
-    let wasmBufPtr = 0;
     let lastHop = 0;
     const history = new Array(220).fill(0);
 
-    // Snore detection state
+    // Snore detection state (exact working thresholds)
     let baselineRms = 0.006;
     let snoreCount = 0;
     let snoreActiveStart = 0;
     let snoreCountedForCurrentBurst = false;
-
-    const WESTERN_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-    const SARGAM_NOTES  = ['Sa', 're', 'Re', 'ga', 'Ga', 'ma', 'Ma', 'Pa', 'dha', 'Dha', 'ni', 'Ni'];
-    const TOLERANCE_CENTS = 15;
 
     const canvas = document.getElementById('pitchCanvas');
     const ctx = canvas.getContext('2d');
@@ -287,58 +281,32 @@
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    function getNoteInfo(hz) {
-      if (hz < 30 || hz > 20000) return null;
-      const saRootIndex = parseInt(document.getElementById('saSel').value, 10);
-      const exactMidi = 69 + 12 * Math.log2(hz / 440.0);
-      const nearestMidi = Math.round(exactMidi);
-      const cents = Math.round((exactMidi - nearestMidi) * 100);
-
-      const westernIndex = ((nearestMidi % 12) + 12) % 12;
-      const octave = Math.floor(nearestMidi / 12) - 1;
-      const sargamIndex = (westernIndex - saRootIndex + 12) % 12;
-
-      let status = 'IN TUNE';
-      let statusClass = 'in-tune';
-      if (cents < -TOLERANCE_CENTS) {
-        status = 'FLAT (LOW)';
-        statusClass = 'off-tune';
-      } else if (cents > TOLERANCE_CENTS) {
-        status = 'SHARP (HIGH)';
-        statusClass = 'off-tune';
-      }
-
-      return {
-        label: `${WESTERN_NOTES[westernIndex]}${octave}  |  ${SARGAM_NOTES[sargamIndex]}`,
-        cents,
-        status,
-        statusClass
-      };
-    }
-
-    Module.onRuntimeInitialized = () => {
-      wasmReady = true;
-      wasmBufPtr = Module._malloc(4096 * 4);
-      document.getElementById('status').textContent = 'Wasm Ready';
-      document.getElementById('toggleBtn').disabled = false;
-    };
-
     function applyConfig() {
-      if (!wasmReady) return;
-      const sr = audioCtx ? audioCtx.sampleRate : 44100;
+      if (!engine) return;
       const frameSize = parseInt(document.getElementById('frameSel').value, 10);
       const hopSize = parseInt(document.getElementById('hopSel').value, 10);
-      const smoothing = parseInt(document.getElementById('smoothRange').value, 10);
-      const thresh = parseFloat(document.getElementById('threshRange').value);
+      const smoothingWindow = parseInt(document.getElementById('smoothRange').value, 10);
+      const yinThreshold = parseFloat(document.getElementById('threshRange').value);
+      const saRootIndex = parseInt(document.getElementById('saSel').value, 10);
 
       document.getElementById('frameLbl').textContent = frameSize;
       document.getElementById('hopLbl').textContent = hopSize;
-      document.getElementById('smoothLbl').textContent = smoothing;
-      document.getElementById('threshLbl').textContent = thresh.toFixed(2);
+      document.getElementById('smoothLbl').textContent = smoothingWindow;
+      document.getElementById('threshLbl').textContent = yinThreshold.toFixed(2);
 
       const minFreq = currentMode === 'snore' ? 25.0 : 50.0;
       const maxFreq = currentMode === 'snore' ? 600.0 : 20000.0;
-      Module._wasm_init(sr, frameSize, hopSize, minFreq, maxFreq, thresh, smoothing);
+
+      engine.configure({
+        frameSize,
+        hopSize,
+        minFreq,
+        maxFreq,
+        yinThreshold,
+        smoothingWindow,
+        saRootIndex,
+        toleranceCents: 15,
+      });
     }
 
     function setMode(mode) {
@@ -370,108 +338,49 @@
     document.getElementById('saSel').addEventListener('change', (e) => {
       const selectedText = e.target.options[e.target.selectedIndex].text.split('—')[1].trim();
       document.getElementById('saLbl').textContent = selectedText;
+      applyConfig();
     });
 
-    ['frameSel', 'hopSel', 'smoothRange', 'threshRange'].forEach(id => {
+    ['frameSel', 'hopSel', 'smoothRange', 'threshRange'].forEach((id) => {
       document.getElementById(id).addEventListener('input', applyConfig);
     });
 
-    const workletCode = `
-      class MicWorklet extends AudioWorkletProcessor {
-        process(inputs) {
-          const ch = inputs[0]?.[0];
-          if (ch) this.port.postMessage(new Float32Array(ch));
-          return true;
-        }
-      }
-      registerProcessor('mic-worklet', MicWorklet);
-    `;
-
-    async function startMic() {
-      audioCtx = new AudioContext();
-      document.getElementById('srInfo').textContent = `Sample Rate: ${audioCtx.sampleRate} Hz`;
-      applyConfig();
-
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false
-        }
-      });
-
-      const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
-      await audioCtx.audioWorklet.addModule(blobUrl);
-
-      const source = audioCtx.createMediaStreamSource(mediaStream);
-      const workletNode = new AudioWorkletNode(audioCtx, 'mic-worklet');
-
-      workletNode.port.onmessage = (e) => {
-        if (!isRunning) return;
-        const samples = e.data;
-        Module.HEAPF32.set(samples, wasmBufPtr >> 2);
-        Module._wasm_push_audio(wasmBufPtr, samples.length);
-      };
-
-      source.connect(workletNode);
-      isRunning = true;
-      const btn = document.getElementById('toggleBtn');
-      btn.textContent = 'Stop Mic';
-      btn.classList.add('stop');
-      document.getElementById('status').textContent = 'Live Streaming';
-      requestAnimationFrame(renderLoop);
-    }
-
-    function stopMic() {
-      isRunning = false;
-      if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
-      if (audioCtx) audioCtx.close();
-      const btn = document.getElementById('toggleBtn');
-      btn.textContent = 'Start Live Mic';
-      btn.classList.remove('stop');
-      document.getElementById('status').textContent = 'Stopped';
-    }
-
-    document.getElementById('toggleBtn').addEventListener('click', () => {
-      isRunning ? stopMic() : startMic();
-    });
-
-    function renderLoop() {
-      if (!isRunning) return;
-
-      const hop = Module._wasm_get_frame_index();
-      const freq = Module._wasm_get_freq();
-      const clarity = Module._wasm_get_clarity();
-      const rms = Module._wasm_get_rms();
-      const computeUs = Module._wasm_get_compute_us();
+    function renderLoop(res) {
+      const { frequency: freq, clarity, rms, dbfs, hopIndex, computeUs, note } = res;
 
       document.getElementById('clarityVal').textContent = clarity.toFixed(3);
       document.getElementById('clarityBar').style.width = `${Math.min(100, clarity * 100)}%`;
 
       document.getElementById('rmsVal').textContent = rms.toFixed(3);
-      const dbfs = rms > 0.00001 ? (20 * Math.log10(rms)).toFixed(1) : '-∞';
-      document.getElementById('dbVal').textContent = `${dbfs} dBFS`;
+      document.getElementById('dbVal').textContent = Number.isFinite(dbfs) ? `${dbfs.toFixed(1)} dBFS` : '-∞ dBFS';
       document.getElementById('rmsBar').style.width = `${Math.min(100, rms * 400)}%`;
 
       let plotFreq = 0;
 
       if (currentMode === 'tuner') {
-        const isValidPitch = clarity > 0.70 && rms > 0.005;
-        const noteInfo = isValidPitch ? getNoteInfo(freq) : null;
+        const isValidPitch = clarity > 0.70 && rms > 0.005 && note !== null;
 
         document.getElementById('freqVal').textContent = isValidPitch ? freq.toFixed(2) : '—';
-        document.getElementById('noteHint').textContent = noteInfo ? noteInfo.label : 'Silence / Low clarity';
+        document.getElementById('noteHint').textContent = isValidPitch
+          ? `${note.western}  |  ${note.sargam}`
+          : 'Silence / Low clarity';
 
         const tuneStatusEl = document.getElementById('tuneStatus');
         const needleEl = document.getElementById('centsNeedle');
-        if (noteInfo) {
-          const sign = noteInfo.cents > 0 ? '+' : '';
-          document.getElementById('centsVal').textContent = `${sign}${noteInfo.cents} cents`;
-          tuneStatusEl.textContent = noteInfo.status;
-          tuneStatusEl.className = `tuner-status ${noteInfo.statusClass}`;
-          const pct = Math.max(2, Math.min(98, 50 + noteInfo.cents));
+        if (isValidPitch) {
+          const sign = note.cents > 0 ? '+' : '';
+          document.getElementById('centsVal').textContent = `${sign}${note.cents} cents`;
+
+          const statusText =
+            note.status === 'IN_TUNE' ? 'IN TUNE' :
+            note.status === 'FLAT' ? 'FLAT (LOW)' : 'SHARP (HIGH)';
+          const statusClass = note.status === 'IN_TUNE' ? 'in-tune' : 'off-tune';
+
+          tuneStatusEl.textContent = statusText;
+          tuneStatusEl.className = `tuner-status ${statusClass}`;
+          const pct = Math.max(2, Math.min(98, 50 + note.cents));
           needleEl.style.left = `${pct}%`;
-          needleEl.style.background = noteInfo.statusClass === 'in-tune' ? '#3fb950' : '#d29922';
+          needleEl.style.background = statusClass === 'in-tune' ? '#3fb950' : '#d29922';
           plotFreq = freq;
         } else {
           document.getElementById('centsVal').textContent = '0 cents';
@@ -516,10 +425,10 @@
         }
       }
 
-      if (hop !== lastHop) {
-        lastHop = hop;
+      if (hopIndex !== lastHop) {
+        lastHop = hopIndex;
         document.getElementById('latencyInfo').textContent =
-          `C++ Chunk Compute: ${computeUs.toFixed(1)} µs | Hop #${hop}`;
+          `C++ Chunk Compute: ${computeUs.toFixed(1)} µs | Hop #${hopIndex}`;
         history.push(plotFreq);
         history.shift();
       }
@@ -545,9 +454,36 @@
         }
       }
       ctx.stroke();
-
-      requestAnimationFrame(renderLoop);
     }
+
+    (async () => {
+      try {
+        engine = await PitchEngine.create();
+        applyConfig();
+        document.getElementById('status').textContent = 'Wasm Ready';
+        document.getElementById('toggleBtn').disabled = false;
+      } catch (err) {
+        console.error(err);
+        document.getElementById('status').textContent = 'Wasm Load Failed';
+      }
+    })();
+
+    document.getElementById('toggleBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('toggleBtn');
+      if (stopMicFn) {
+        await stopMicFn();
+        stopMicFn = null;
+        btn.textContent = 'Start Live Mic';
+        btn.classList.remove('stop');
+        document.getElementById('status').textContent = 'Stopped';
+        return;
+      }
+
+      stopMicFn = await engine.startMicStream(renderLoop);
+      btn.textContent = 'Stop Mic';
+      btn.classList.add('stop');
+      document.getElementById('status').textContent = 'Live Streaming';
+    });
   </script>
 </body>
 </html>
