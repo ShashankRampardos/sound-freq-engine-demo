@@ -11,7 +11,7 @@
       display: flex; flex-direction: column; align-items: center;
     }
     .container { width: 100%; max-width: 780px; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
     h1 { font-size: 1.25rem; margin: 0 0 6px 0; }
     .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: #1f2937; color: #7ee787; }
     button {
@@ -19,6 +19,19 @@
       border-radius: 8px; cursor: pointer; background: #238636; color: #fff;
     }
     button.stop { background: #da3633; }
+
+    /* Mode Tabs */
+    .mode-bar {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      background: #161b22; border: 1px solid #30363d; border-radius: 10px;
+      padding: 6px; margin-bottom: 16px;
+    }
+    .mode-btn {
+      background: transparent; color: #8b949e; padding: 8px 12px;
+      border-radius: 7px; font-size: 0.9rem; font-weight: 600;
+    }
+    .mode-btn.active { background: #21262d; color: #e6edf3; border: 1px solid #388bfd; }
+
     .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
     @media (max-width: 640px) { .cards, .controls { grid-template-columns: 1fr !important; } }
     .card {
@@ -39,9 +52,10 @@
       display: flex; justify-content: space-between; align-items: center;
       margin-bottom: 10px; font-size: 0.85rem;
     }
-    .tuner-status { font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #21262d; color: #8b949e; }
+    .tuner-status { font-weight: 700; padding: 3px 10px; border-radius: 6px; background: #21262d; color: #8b949e; }
     .tuner-status.in-tune { background: rgba(63, 185, 80, 0.15); color: #3fb950; }
     .tuner-status.off-tune { background: rgba(210, 153, 34, 0.15); color: #d29922; }
+    .tuner-status.snore-alert { background: rgba(248, 81, 73, 0.2); color: #ff7b72; }
     .cents-track {
       position: relative; height: 12px; background: #21262d; border-radius: 6px; overflow: hidden;
     }
@@ -55,6 +69,19 @@
     .cents-needle {
       position: absolute; top: 0; left: 50%; width: 6px; height: 100%;
       background: #58a6ff; border-radius: 3px; transform: translateX(-50%); transition: left 0.05s linear;
+    }
+
+    /* Snore Monitor Box */
+    .snore-box {
+      display: none; background: #161b22; border: 1px solid #30363d; border-radius: 12px;
+      padding: 14px 18px; margin-bottom: 18px;
+    }
+    .snore-row {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    }
+    .snore-stats { display: flex; gap: 18px; font-size: 0.9rem; color: #c9d1d9; }
+    .reset-snore-btn {
+      padding: 5px 12px; font-size: 0.8rem; background: #21262d; color: #c9d1d9; border: 1px solid #30363d;
     }
 
     canvas {
@@ -84,6 +111,11 @@
       <button id="toggleBtn" disabled>Start Live Mic</button>
     </header>
 
+    <div class="mode-bar">
+      <button class="mode-btn active" id="modeTunerBtn">Flute & Vocal Tuner</button>
+      <button class="mode-btn" id="modeSnoreBtn">Snore Detection Mode</button>
+    </div>
+
     <div class="cards">
       <div class="card">
         <div class="label">Frequency (Hz)</div>
@@ -103,7 +135,8 @@
       </div>
     </div>
 
-    <div class="tuner-box">
+    <!-- Flute/Vocal Cents Meter -->
+    <div class="tuner-box" id="tunerBox">
       <div class="tuner-header">
         <span>Tuning Range (±15 Cents Green Zone): <strong id="centsVal">0 cents</strong></span>
         <span class="tuner-status" id="tuneStatus">—</span>
@@ -115,10 +148,24 @@
       </div>
     </div>
 
+    <!-- Snore Detection Panel -->
+    <div class="snore-box" id="snoreBox">
+      <div class="snore-row">
+        <div class="snore-stats">
+          <span>Snores Detected: <strong id="snoreCountVal">0</strong></span>
+          <span>Noise Floor: <strong id="noiseFloorVal">0.005</strong></span>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="tuner-status" id="snoreStatus">LISTENING...</span>
+          <button class="reset-snore-btn" id="resetSnoreBtn">Reset Count</button>
+        </div>
+      </div>
+    </div>
+
     <canvas id="pitchCanvas" width="780" height="210"></canvas>
 
     <div class="controls">
-      <label class="ctrl-item ctrl-full">
+      <label class="ctrl-item ctrl-full" id="saControlRow">
         <span>Flute / Vocal Root "Sa" Scale: <strong id="saLbl">G (G Base Flute)</strong></span>
         <select id="saSel">
           <option value="0">C — C Natural Flute (Sa = C)</option>
@@ -140,6 +187,7 @@
         <select id="frameSel">
           <option value="1024">1024 (~23 ms window, >= 86 Hz)</option>
           <option value="2048" selected>2048 (~46 ms window, >= 43 Hz)</option>
+          <option value="4096">4096 (~93 ms window, >= 22 Hz Snore)</option>
         </select>
       </label>
       <label class="ctrl-item">
@@ -155,7 +203,7 @@
       </label>
       <label class="ctrl-item">
         <span>YIN First-Dip Threshold: <strong id="threshLbl">0.15</strong></span>
-        <input type="range" id="threshRange" min="0.05" max="0.35" step="0.01" value="0.15" />
+        <input type="range" id="threshRange" min="0.05" max="0.40" step="0.01" value="0.15" />
       </label>
     </div>
 
@@ -169,11 +217,18 @@
   <script>
     let wasmReady = false;
     let isRunning = false;
+    let currentMode = 'tuner'; // 'tuner' | 'snore'
     let audioCtx = null;
     let mediaStream = null;
     let wasmBufPtr = 0;
     let lastHop = 0;
     const history = new Array(220).fill(0);
+
+    // Snore detection state
+    let baselineRms = 0.006;
+    let snoreCount = 0;
+    let snoreActiveStart = 0;
+    let snoreCountedForCurrentBurst = false;
 
     const WESTERN_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
     const SARGAM_NOTES  = ['Sa', 're', 'Re', 'ga', 'Ga', 'ma', 'Ma', 'Pa', 'dha', 'Dha', 'ni', 'Ni'];
@@ -228,8 +283,35 @@
       document.getElementById('smoothLbl').textContent = smoothing;
       document.getElementById('threshLbl').textContent = thresh.toFixed(2);
 
-      Module._wasm_init(sr, frameSize, hopSize, 50.0, 4000.0, thresh, smoothing);
+      const minFreq = currentMode === 'snore' ? 25.0 : 50.0;
+      const maxFreq = currentMode === 'snore' ? 600.0 : 4000.0;
+      Module._wasm_init(sr, frameSize, hopSize, minFreq, maxFreq, thresh, smoothing);
     }
+
+    function setMode(mode) {
+      currentMode = mode;
+      const isSnore = mode === 'snore';
+
+      document.getElementById('modeTunerBtn').classList.toggle('active', !isSnore);
+      document.getElementById('modeSnoreBtn').classList.toggle('active', isSnore);
+      document.getElementById('tunerBox').style.display = isSnore ? 'none' : 'block';
+      document.getElementById('saControlRow').style.display = isSnore ? 'none' : 'flex';
+      document.getElementById('snoreBox').style.display = isSnore ? 'block' : 'none';
+
+      // Auto-adjust optimal DSP sliders for the selected mode
+      document.getElementById('frameSel').value = isSnore ? '4096' : '2048';
+      document.getElementById('threshRange').value = isSnore ? '0.30' : '0.15';
+      history.fill(0);
+      applyConfig();
+    }
+
+    document.getElementById('modeTunerBtn').addEventListener('click', () => setMode('tuner'));
+    document.getElementById('modeSnoreBtn').addEventListener('click', () => setMode('snore'));
+
+    document.getElementById('resetSnoreBtn').addEventListener('click', () => {
+      snoreCount = 0;
+      document.getElementById('snoreCountVal').textContent = '0';
+    });
 
     document.getElementById('saSel').addEventListener('change', (e) => {
       const selectedText = e.target.options[e.target.selectedIndex].text.split('—')[1].trim();
@@ -312,12 +394,6 @@
       const rms = Module._wasm_get_rms();
       const computeUs = Module._wasm_get_compute_us();
 
-      const isValidPitch = clarity > 0.70 && rms > 0.005;
-      const noteInfo = isValidPitch ? getNoteInfo(freq) : null;
-
-      document.getElementById('freqVal').textContent = isValidPitch ? freq.toFixed(2) : '—';
-      document.getElementById('noteHint').textContent = noteInfo ? noteInfo.label : 'Silence / Low clarity';
-
       document.getElementById('clarityVal').textContent = clarity.toFixed(3);
       document.getElementById('clarityBar').style.width = `${Math.min(100, clarity * 100)}%`;
 
@@ -326,43 +402,90 @@
       document.getElementById('dbVal').textContent = `${dbfs} dBFS`;
       document.getElementById('rmsBar').style.width = `${Math.min(100, rms * 400)}%`;
 
-      // Update Cents Range Meter
-      const tuneStatusEl = document.getElementById('tuneStatus');
-      const needleEl = document.getElementById('centsNeedle');
-      if (noteInfo) {
-        const sign = noteInfo.cents > 0 ? '+' : '';
-        document.getElementById('centsVal').textContent = `${sign}${noteInfo.cents} cents`;
-        tuneStatusEl.textContent = noteInfo.status;
-        tuneStatusEl.className = `tuner-status ${noteInfo.statusClass}`;
-        const pct = Math.max(2, Math.min(98, 50 + noteInfo.cents));
-        needleEl.style.left = `${pct}%`;
-        needleEl.style.background = noteInfo.statusClass === 'in-tune' ? '#3fb950' : '#d29922';
+      let plotFreq = 0;
+
+      if (currentMode === 'tuner') {
+        const isValidPitch = clarity > 0.70 && rms > 0.005;
+        const noteInfo = isValidPitch ? getNoteInfo(freq) : null;
+
+        document.getElementById('freqVal').textContent = isValidPitch ? freq.toFixed(2) : '—';
+        document.getElementById('noteHint').textContent = noteInfo ? noteInfo.label : 'Silence / Low clarity';
+
+        const tuneStatusEl = document.getElementById('tuneStatus');
+        const needleEl = document.getElementById('centsNeedle');
+        if (noteInfo) {
+          const sign = noteInfo.cents > 0 ? '+' : '';
+          document.getElementById('centsVal').textContent = `${sign}${noteInfo.cents} cents`;
+          tuneStatusEl.textContent = noteInfo.status;
+          tuneStatusEl.className = `tuner-status ${noteInfo.statusClass}`;
+          const pct = Math.max(2, Math.min(98, 50 + noteInfo.cents));
+          needleEl.style.left = `${pct}%`;
+          needleEl.style.background = noteInfo.statusClass === 'in-tune' ? '#3fb950' : '#d29922';
+          plotFreq = freq;
+        } else {
+          document.getElementById('centsVal').textContent = '0 cents';
+          tuneStatusEl.textContent = '—';
+          tuneStatusEl.className = 'tuner-status';
+          needleEl.style.left = '50%';
+          needleEl.style.background = '#58a6ff';
+        }
       } else {
-        document.getElementById('centsVal').textContent = '0 cents';
-        tuneStatusEl.textContent = '—';
-        tuneStatusEl.className = 'tuner-status';
-        needleEl.style.left = '50%';
-        needleEl.style.background = '#58a6ff';
+        // Snore Detection Mode (Low-frequency rumble + adaptive loudness burst)
+        const dynamicThreshold = Math.max(0.020, baselineRms * 2.8);
+        const isSnoreSignal = rms > dynamicThreshold && freq >= 25 && freq <= 300 && clarity >= 0.18;
+        const snoreStatusEl = document.getElementById('snoreStatus');
+        const now = performance.now();
+
+        if (!isSnoreSignal) {
+          // Slowly adapt background room/fan noise floor
+          baselineRms = baselineRms * 0.96 + rms * 0.04;
+          document.getElementById('noiseFloorVal').textContent = baselineRms.toFixed(3);
+          snoreActiveStart = 0;
+          snoreCountedForCurrentBurst = false;
+          document.getElementById('freqVal').textContent = '—';
+          document.getElementById('noteHint').textContent = 'Quiet / Breathing';
+          snoreStatusEl.textContent = 'LISTENING...';
+          snoreStatusEl.className = 'tuner-status';
+        } else {
+          if (snoreActiveStart === 0) snoreActiveStart = now;
+          const burstMs = now - snoreActiveStart;
+
+          // Count as valid snore burst if sustained between 250ms and 3000ms
+          if (burstMs >= 250 && burstMs <= 3000 && !snoreCountedForCurrentBurst) {
+            snoreCount++;
+            snoreCountedForCurrentBurst = true;
+            document.getElementById('snoreCountVal').textContent = snoreCount;
+          }
+
+          document.getElementById('freqVal').textContent = freq.toFixed(1);
+          document.getElementById('noteHint').textContent = `Snore Rumble (${(burstMs / 1000).toFixed(1)}s)`;
+          snoreStatusEl.textContent = 'SNORE DETECTED';
+          snoreStatusEl.className = 'tuner-status snore-alert';
+          plotFreq = freq;
+        }
       }
 
       if (hop !== lastHop) {
         lastHop = hop;
         document.getElementById('latencyInfo').textContent =
           `C++ Chunk Compute: ${computeUs.toFixed(1)} µs | Hop #${hop}`;
-        history.push(isValidPitch ? freq : 0);
+        history.push(plotFreq);
         history.shift();
       }
 
+      const minPlotHz = currentMode === 'snore' ? 25 : 50;
+      const maxPlotHz = currentMode === 'snore' ? 400 : 1200;
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = '#58a6ff';
+      ctx.strokeStyle = currentMode === 'snore' ? '#f78166' : '#58a6ff';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       let penDown = false;
       for (let i = 0; i < history.length; i++) {
         const f = history[i];
         const x = (i / (history.length - 1)) * canvas.width;
-        if (f >= 50 && f <= 1200) {
-          const norm = (Math.log2(f) - Math.log2(50)) / (Math.log2(1200) - Math.log2(50));
+        if (f >= minPlotHz && f <= maxPlotHz) {
+          const norm = (Math.log2(f) - Math.log2(minPlotHz)) / (Math.log2(maxPlotHz) - Math.log2(minPlotHz));
           const y = canvas.height - norm * (canvas.height - 20) - 10;
           if (!penDown) { ctx.moveTo(x, y); penDown = true; }
           else { ctx.lineTo(x, y); }
